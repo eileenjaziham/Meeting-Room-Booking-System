@@ -1,32 +1,39 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+# 项目级约束：用于指导 Proposal、Spec、Design、Tasks 和 Apply。
+context: |
+  本项目是原生微信小程序 + Node.js + PostgreSQL/PGlite 的会议室预约课程项目。
+  业务规则以北京时间自然日、五间会议室、身份核验、角色权限、预约状态和并发互斥为核心。
+  本地开发使用虚构测试身份；真实 AppID、CloudBase、SSO、微信真机与云端验收不应被描述为已完成。
+  变更不得绕过服务端校验，不得伪造客户端角色，禁止把前端规则或测试代码当作服务端权威。
+  同一功能的共享业务逻辑、HTTP 实现、小程序适配、云函数副本和数据库改动应保持一致。
+  完成任务必须有可重复的测试、编译、文档或人工验收证据；外部环境依赖保持明确的未验证状态。
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - 必须说明为什么做、预期结果、范围、非范围、角色影响及外部依赖。
+    - 对已确认事实和待人工确认事项必须分开说明，不得擅自补充业务决策。
+    - 若与已有 Change 重叠或覆盖同一能力，必须说明复用、修改或替代关系。
+  specs:
+    - 使用规范化的 SHALL/MUST/MAY 语言描述需求，并为关键正常、边界、权限、并发和失败场景提供 Scenario。
+    - 明确状态转换、时间边界、归属校验、幂等性和服务端权威规则。
+    - 不允许只描述页面文案或 UI 交互而遗漏接口、数据库和权限约束。
+  design:
+    - 说明数据流、关键接口、事务或并发策略、状态迁移、失败回滚及安全边界。
+    - 记录方案权衡和选择理由，并显式标注无法在本地环境验证的云端、微信或真实设备项。
+  tasks:
+    - 按可独立验证的交付步骤拆分，任务粒度应覆盖实现、测试、文档和验收。
+    - 每项任务应能对应 Proposal、Spec、Design 或可复现验证证据。
+    - 不得仅因代码已生成就勾选完成；外部验证未执行时必须保留为未完成或记录未验证。
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - apply 前先读取 Proposal、Spec、Design、Tasks 和现有实现，确认没有规格冲突。
+      - 按 Tasks 顺序执行，发现文档与实现冲突时先暂停并更新文档或请人工决策。
+      - 完成后运行相关测试、npm run check 和 npm run spec:validate，并同步云函数副本。
+  archive:
+    guidance:
+      - 归档前复核 Tasks 均有完成证据，不得用文档存在代替功能测试或外部验收。
+      - 对云端、真机、学校 SSO 等未执行项保留未验证说明，不得归档为全部完成。
+      - 归档时核对共享规则、数据库、前端、云函数、副本和文档均已同步。
