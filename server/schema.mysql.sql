@@ -1,6 +1,10 @@
 -- MySQL 8.0.16+ normalized schema. Core business values are columns, not JSON.
-CREATE TABLE IF NOT EXISTS app_lock (id INT NOT NULL PRIMARY KEY, CONSTRAINT app_lock_singleton CHECK (id = 1)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-INSERT IGNORE INTO app_lock (id) VALUES (1);
+-- 作用域锁：每行一把锁。'room:<会议室id>' 只串行同一房间的写操作，互不影响；
+-- 'global' 只用于会议室增删、身份审核这类跨房间元数据，不参与日常预约。
+CREATE TABLE IF NOT EXISTS scope_locks (
+  scope_key VARCHAR(191) NOT NULL PRIMARY KEY
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT IGNORE INTO scope_locks (scope_key) VALUES ('global');
 
 CREATE TABLE IF NOT EXISTS users (
   id VARCHAR(191) NOT NULL PRIMARY KEY, password VARCHAR(255) NULL, name VARCHAR(100) NOT NULL DEFAULT '', student_no VARCHAR(64) NOT NULL DEFAULT '',
@@ -66,4 +70,16 @@ CREATE TABLE IF NOT EXISTS room_blocks (
 CREATE TABLE IF NOT EXISTS notifications (
   id VARCHAR(191) NOT NULL PRIMARY KEY, user_id VARCHAR(191) NOT NULL, reservation_id VARCHAR(191) NULL, type VARCHAR(100) NOT NULL, content VARCHAR(1000) NOT NULL, created_at BIGINT NOT NULL, read_at BIGINT NULL,
   KEY notifications_owner (user_id), CONSTRAINT notifications_user_fk_v2 FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 使用限制：管理员对违规用户施加的预约权限暂停。到期由 end_at 推算，status 只表达是否被提前解除。
+CREATE TABLE IF NOT EXISTS punishments (
+  id VARCHAR(191) NOT NULL PRIMARY KEY, user_id VARCHAR(191) NOT NULL, reason VARCHAR(200) NOT NULL, days INT NOT NULL,
+  start_at BIGINT NOT NULL, end_at BIGINT NOT NULL, status VARCHAR(20) NOT NULL,
+  created_by VARCHAR(191) NOT NULL, created_at BIGINT NOT NULL, released_at BIGINT NULL, released_by VARCHAR(191) NULL, release_reason VARCHAR(200) NULL,
+  KEY punishments_owner (user_id, status), KEY punishments_active (status, end_at),
+  CONSTRAINT punishments_user_fk_v2 FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT punishments_status_check_v2 CHECK (status IN ('active','released')),
+  CONSTRAINT punishments_days_check_v2 CHECK (days BETWEEN 7 AND 180),
+  CONSTRAINT punishments_time_check_v2 CHECK (start_at < end_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -46,7 +46,7 @@ test('普通师生不能管理房间；原因、无效区间和重复停用均�
  await call('admin','admin.roomBlockRelease',{id:record.id,reason:'恢复'});await assert.rejects(call('admin','admin.roomBlockRelease',{id:record.id,reason:'重复恢复'}),e=>e.code==='STATE');
 }));
 test('停用处理事务失败时，预约、停用和通知一起回滚',()=>fixture(async({db,book,preview,block,call})=>{
- const row=await book('student'),p=await preview();const failing=createService({transact:fn=>db.transact(async state=>{const result=await fn(state);if(state.blocks.length)throw Error('injected failure');return result;})},{clock:()=>Date.parse('2035-01-01T07:00:00+08:00')});
+ const row=await book('student'),p=await preview();const failing=createService({transact:(fn,options)=>db.transact(async (state,...rest)=>{const result=await fn(state,...rest);if(state.blocks.length)throw Error('injected failure');return result;},options)},{clock:()=>Date.parse('2035-01-01T07:00:00+08:00')});
  await assert.rejects(failing.execute('demo-admin','admin.roomBlockCreate',{...block,previewVersion:p.previewVersion,requestId:'rollback-block-request'}),/injected failure/);
  assert.equal((await call('student','reservation.detail',{id:row.id})).status,'pending');assert.deepEqual(await db.transact(s=>[s.blocks.length,s.notifications.length]),[0,0]);
 }));

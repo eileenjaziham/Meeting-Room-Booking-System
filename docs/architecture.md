@@ -15,21 +15,29 @@
 | audit_logs | 操作者、对象、动作、原因及时间；不记录令牌或校园密码 |
 | feedback | 本人user_id外键、类型、正文、处理状态/回复、处理人/时间；用户作用域请求键唯一索引，启用RLS无客户端策略 |
 | sessions | 本地令牌SHA256哈希、user_id外键和有效期，启用RLS；不存原始令牌 |
-| app_lock | 固定 id=1，数据库级并发互斥行 |
+| scope_locks | 每行一把锁：`room:<房间ID>`、`user:<用户ID>`、`global`；房间事务持 global 共享锁 |
 
 JSON 便于五周课程演示保存资料和预约快照；用户/房间关系、唯一性、预约状态及基本数据合法性仍有 SQL 约束。MySQL 表结构在 `server/schema.mysql.sql`，本地一条命令初始化为 `npm run db:init`（按 `.env` 建库 → 建表 → 写入 `server/seed.js` 的会议室与账号），纯 SQL 版本 `database/mysql-init.sql` 由 `npm run db:sql` 从同两份文件生成，二者不会漂移；迁库仍用 `scripts/migrate-pglite-to-mysql.js`。业务层只更新变化记录，不清空表或重写整个数据库。
 
 ## 一次预约事务
 
-1. MySQL 使用 `START TRANSACTION`，PostgreSQL/PGlite 使用 `BEGIN ISOLATION LEVEL READ COMMITTED`。
-2. `SELECT id FROM app_lock WHERE id=1 FOR UPDATE`，跨云函数实例也锁同一数据库行。
-3. 获取锁后读取最新业务状态，按服务端当前时间计算失效/完成，检查请求幂等摘要。
-4. 校验已核验身份、房间、字段、容量、北京时间及冲突；冲突判据 `new.start < old.end && new.end > old.start`。
-5. 在同一事务写预约、幂等映射和最低限度操作日志，再 `COMMIT`；任何错误 `ROLLBACK`。
+1. MySQL 使用 `START TRANSACTION`（保持 REPEATABLE READ），PostgreSQL/PGlite 使用 `BEGIN ISOLATION LEVEL READ COMMITTED`。
+2. 按操作声明锁作用域：取消、审批、停用加 `room:<房间ID>`；首页加 `user:<本人ID>`；会议室增删、身份审核加 `global`。房间事务先对 `global` 行取共享锁（`FOR SHARE`），再对自己的行取排他锁（`FOR UPDATE`），于是不同房间互不阻塞，会议室增删这类全局操作仍与所有房间事务互斥。
+3. 预约创建在 MySQL 上不取应用层锁，改用 `INSERT ... SELECT ... WHERE NOT EXISTS`，把冲突判定交给数据库在提交点完成（`reservations` 与 `room_blocks` 各一个子查询，强制走 `reservations_room_day`、`room_blocks_room` 索引）。`affectedRows = 0` 即冲突。应用层仍先跑一遍冲突判断，但只用于给出具体时段提示，不作为最终依据。
+4. 进程内的排队同样按锁键分桶（`createLockQueue`），不同房间各排各的队；只改数据库行锁而不改这里，请求仍会在进程内串成一队。
+5. 获取锁后读取最新业务状态，按服务端当前时间计算失效/完成，检查请求幂等摘要。持房间锁时只读该房间的预约与停用记录。
+6. 校验已核验身份、房间、字段、容量、北京时间及冲突；冲突判据 `new.start < old.end && new.end > old.start`。
+7. 在同一事务写预约、幂等映射和最低限度操作日志，再 `COMMIT`；任何错误 `ROLLBACK`。
 
-取消、预约审批、身份审批也走同一锁，因此不能与创建交错形成不一致。教师不能覆盖学生已待确认时段。MySQL、PostgreSQL 使用数据库行锁，PGlite 只有一条连接并由外层队列防止 BEGIN 交错。所有业务写入必须走此事务入口，数据库控制台人工写入须停业务并复核一致性。
+同一房间的取消、审批、停用共用一把锁，不会交错形成重复占用；不同房间可以并行提交。教师不能覆盖学生已待确认时段。MySQL、PostgreSQL 使用数据库行锁，PGlite 只有一条连接，仍强制整体串行（`global`）以保证 BEGIN 不交错。所有业务写入必须走此事务入口，数据库控制台人工写入须停业务并复核一致性。
 
-代价是查询和所有房间操作也串行、全量读取历史。适合五房间课程验证，**没有生产吞吐承诺**。正式数据量增长应改为按房间/日期锁、数据库函数/范围约束、分页与限流，不在本项目中引入微服务。
+并发实测（MySQL 8，本地）：另一房间的事务等待 12ms，同一房间的事务等待 384ms（前一个占 400ms）。
+
+预约创建的原子插入实测：20 路并发抢同一时段只有 1 条成功；与已有 09:00—10:00 重叠的 09:30—10:30 被拒，相邻的 10:00—11:00 通过；停用时段内的预约返回 `ROOM_UNAVAILABLE`。
+
+**已知限制：** `INSERT ... WHERE NOT EXISTS` 的正确性依赖 REPEATABLE READ 的间隙锁。换到 READ COMMITTED 可以让同房间不同日期并行（实测 16ms），但 20 路抢同一时段会进 2 条（重复预约），因此保留 RR。代价是间隙锁覆盖「该房间较晚日期之前的所有插入位置」，同房间不同日期仍会互相等待（实测 522ms）。要真正做到按时间段并行，只能把 08:00—22:00 切成固定槽位，用 `(room_id, date, slot)` 唯一索引做等值锁，本课设未采用。
+
+不持锁的只读操作（房间列表、预约列表、管理端统计）不再全量落库整理状态，展示状态统一由 `effective()` 按当前时间推算，避免并发只读请求重复写同一行、重复推送「已失效」通知。
 
 ## 状态与时间
 

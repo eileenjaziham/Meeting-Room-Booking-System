@@ -2,7 +2,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const tables = { users: 'users', rooms: 'rooms', grants: 'admin_grants', identities: 'identity_reviews', reservations: 'reservations', requests: 'idempotency', feedback: 'feedback', sessions: 'sessions', blocks: 'room_blocks', notifications: 'notifications', audit: 'audit_logs' };
+const tables = { users: 'users', rooms: 'rooms', grants: 'admin_grants', identities: 'identity_reviews', reservations: 'reservations', requests: 'idempotency', feedback: 'feedback', sessions: 'sessions', blocks: 'room_blocks', notifications: 'notifications', punishments: 'punishments', audit: 'audit_logs' };
+// 这两张表带房间维度，持房间锁时只读本房间的行；其余表（用户、会议室、授权）必须全量读取。
+const scopedTables = { reservations: 'room_id', blocks: 'room_id' };
 
 const mysqlColumns = {
   users: ['id', 'password', 'name', 'student_no', 'identity_type', 'verification', 'phone', 'avatar_url', 'avatar_updated_at'],
@@ -15,6 +17,7 @@ const mysqlColumns = {
   sessions: ['id', 'user_id', 'expires_at'],
   blocks: ['id', 'room_id', 'start_date', 'end_date', 'start_time', 'end_time', 'start_at', 'end_at', 'reason', 'request_id', 'fingerprint', 'status', 'created_by', 'created_at', 'cancelled_count', 'released_at', 'released_by', 'release_reason'],
   notifications: ['id', 'user_id', 'reservation_id', 'type', 'content', 'created_at', 'read_at'],
+  punishments: ['id', 'user_id', 'reason', 'days', 'start_at', 'end_at', 'status', 'created_by', 'created_at', 'released_at', 'released_by', 'release_reason'],
   audit: ['id', 'actor_id', 'object_id', 'operation', 'detail', 'at']
 };
 
@@ -29,6 +32,7 @@ function mysqlRow(key, row) {
   if (key === 'sessions') return { id: row.id, userId: row.user_id, expiresAt: Number(row.expires_at) };
   if (key === 'blocks') return { id: row.id, roomId: row.room_id, startDate: mysqlDay(row.start_date), endDate: mysqlDay(row.end_date), start: row.start_time, end: row.end_time, startAt: Number(row.start_at), endAt: Number(row.end_at), reason: row.reason, requestId: row.request_id, fingerprint: row.fingerprint, status: row.status, createdBy: row.created_by, createdAt: Number(row.created_at), cancelledCount: row.cancelled_count, ...(row.released_at ? { releasedAt: Number(row.released_at) } : {}), ...(row.released_by ? { releasedBy: row.released_by } : {}), ...(row.release_reason ? { releaseReason: row.release_reason } : {}) };
   if (key === 'notifications') return { id: row.id, userId: row.user_id, reservationId: row.reservation_id, type: row.type, content: row.content, createdAt: Number(row.created_at), ...(row.read_at ? { readAt: Number(row.read_at) } : { readAt: null }) };
+  if (key === 'punishments') return { id: row.id, userId: row.user_id, reason: row.reason, days: Number(row.days), startAt: Number(row.start_at), endAt: Number(row.end_at), status: row.status, createdBy: row.created_by, createdAt: Number(row.created_at), ...(row.released_at ? { releasedAt: Number(row.released_at) } : {}), ...(row.released_by ? { releasedBy: row.released_by } : {}), ...(row.release_reason ? { releaseReason: row.release_reason } : {}) };
   return { id: row.id, actorId: row.actor_id, objectId: row.object_id, operation: row.operation, detail: row.detail, at: Number(row.at) };
 }
 
@@ -43,6 +47,7 @@ function mysqlValues(key, row) {
   if (key === 'sessions') return [row.id, row.userId, row.expiresAt];
   if (key === 'blocks') return [row.id, row.roomId, row.startDate, row.endDate, row.start, row.end, row.startAt, row.endAt, row.reason, row.requestId, row.fingerprint, row.status, row.createdBy, row.createdAt, row.cancelledCount, row.releasedAt || null, row.releasedBy || null, row.releaseReason || null];
   if (key === 'notifications') return [row.id, row.userId, row.reservationId, row.type, row.content, row.createdAt, row.readAt || null];
+  if (key === 'punishments') return [row.id, row.userId, row.reason, row.days, row.startAt, row.endAt, row.status, row.createdBy, row.createdAt, row.releasedAt || null, row.releasedBy || null, row.releaseReason || null];
   return [row.id, row.actorId, row.objectId, row.operation, row.detail || null, row.at];
 }
 
@@ -67,6 +72,25 @@ function mysqlOptions(options) {
     password: options.password === undefined ? process.env.MYSQL_PASSWORD || '' : options.password,
     database: options.database || process.env.MYSQL_DATABASE || 'meeting_room_booking',
     connectionLimit: Number(process.env.MYSQL_POOL_SIZE || 5), ...common
+  };
+}
+
+/**
+ * 进程内锁队列：按 key 分桶，不同 key 互不阻塞，同一 key 严格 FIFO 串行。
+ * 只改数据库行锁而不改这里没有任何意义——请求仍会在进程内排成一队。
+ */
+function createLockQueue() {
+  const tails = new Map();
+  return function acquire(key) {
+    const previous = tails.get(key) || Promise.resolve();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const chained = previous.then(() => gate);
+    tails.set(key, chained);
+    return previous.then(() => () => {
+      release();
+      if (tails.get(key) === chained) tails.delete(key);
+    });
   };
 }
 
@@ -120,25 +144,100 @@ async function openDatabase(options = {}) {
     }
   }
 
-  let tail = Promise.resolve();
-  async function transact(fn) {
-    const previous = tail;
-    let release;
-    tail = new Promise(resolve => { release = resolve; });
-    await previous;
+  // 进程内排队按锁键分桶：不同房间各排各的队，同一房间仍严格串行。
+  const acquireLocal = createLockQueue();
+
+  /**
+   * 作用域行锁。房间事务先拿 global 的共享锁再拿房间的排他锁，于是：
+   * 不同房间互不阻塞，但会议室增删这类全局操作会与所有房间事务互斥。
+   * 行不存在时 FOR UPDATE 不加锁，所以先幂等建行。
+   */
+  async function lockScope(client, keys) {
+    if (!keys.length) return;
+    const mysql = driver === 'mysql';
+    const insertKey = mysql ? 'INSERT IGNORE INTO scope_locks (scope_key) VALUES (?)' : 'INSERT INTO scope_locks (scope_key) VALUES ($1) ON CONFLICT DO NOTHING';
+    const exclusive = mysql ? 'SELECT scope_key FROM scope_locks WHERE scope_key=? FOR UPDATE' : 'SELECT scope_key FROM scope_locks WHERE scope_key=$1 FOR UPDATE';
+    if (!keys.includes('global')) {
+      await client.query(insertKey, ['global']);
+      await client.query("SELECT scope_key FROM scope_locks WHERE scope_key='global' FOR SHARE");
+    }
+    for (const key of keys) {
+      await client.query(insertKey, [key]);
+      await client.query(exclusive, [key]);
+    }
+  }
+
+  async function lookup(table, id, column = 'room_id') {
+    if (!id) return null;
+    if (!/^[a-z_]+$/.test(table) || !/^[a-z_]+$/.test(column)) throw new Error('非法查询标识');
+    const result = await db.query('SELECT ' + column + ' AS value FROM ' + table + ' WHERE id=' + (driver === 'mysql' ? '?' : '$1'), [id]);
+    const rows = rowsOf(result, driver);
+    return rows.length ? rows[0].value : null;
+  }
+
+  /**
+   * 事务按作用域加锁：'room:<id>' 只串行同一房间的写操作，'global' 保护跨房间的元数据。
+   * 拿到锁之后才读快照，保证读到的是同房间前一个事务已提交的结果。
+   */
+  async function transact(fn, options = {}) {
+    // PGlite 是单连接嵌入式库，同一时刻只能跑一个事务，只能整体串行。
+    const serialized = driver === 'pglite';
+    const locks = serialized ? ['global'] : [...new Set(options.locks || [])].sort();
+    const scopeRoom = serialized ? null : options.roomId || null;
+    // 间隙锁上偶发死锁（1213）或锁等待超时（1205），回滚后重试一次即可：
+    // 事务体不写外部状态，重跑只会重新生成 id 和重新校验。
+    for (let round = 1; ; round++) {
+      try {
+        return await attemptTransaction(fn, locks, scopeRoom);
+      } catch (error) {
+        if (round >= 2 || (error.errno !== 1213 && error.errno !== 1205)) throw error;
+      }
+    }
+  }
+
+  async function attemptTransaction(fn, locks, scopeRoom) {
+    const releases = [];
+    for (const key of locks) releases.push(await acquireLocal(key));
     let client;
     try {
       client = driver === 'pg' ? await db.connect() : driver === 'mysql' ? await db.getConnection() : db;
+      // 必须留在 REPEATABLE READ：READ COMMITTED 下没有间隙锁，INSERT...WHERE NOT EXISTS
+      // 会退化成先查后插的竞态，并发时出现重复预约（实测 20 路能进 2 条）。
       await client.query(driver === 'mysql' ? 'START TRANSACTION' : 'BEGIN ISOLATION LEVEL READ COMMITTED');
-      await client.query('SELECT id FROM app_lock WHERE id=1 FOR UPDATE');
+      await lockScope(client, locks);
       const state = {};
       const original = {};
       for (const [key, table] of Object.entries(tables)) {
-        const result = await client.query('SELECT ' + (driver === 'mysql' ? '*' : 'data') + ' FROM ' + table);
+        // 持房间锁时只读该房间的预约与停用记录，单次事务成本从全库降到单房间。
+        const scopeColumn = scopeRoom && scopedTables[key];
+        const sql = 'SELECT ' + (driver === 'mysql' ? '*' : 'data') + ' FROM ' + table + (scopeColumn ? ' WHERE ' + scopeColumn + (driver === 'mysql' ? '=?' : '=$1') : '');
+        const result = scopeColumn ? await client.query(sql, [scopeRoom]) : await client.query(sql);
         state[key] = rowsOf(result, driver).map(row => driver === 'mysql' ? mysqlRow(key, row) : row.data);
         original[key] = new Map(state[key].map(row => [row.id, JSON.stringify(row)]));
       }
-      const result = await fn(state);
+      const applied = { locks, roomId: scopeRoom };
+      const tx = {
+        driver,
+        /**
+         * 原子插入预约：把冲突判定下推到数据库，由索引上的锁在提交点完成，
+         * 避免「先查后插」的 TOCTOU 竞态。返回 false 表示该时段已被占用。
+         * 其他驱动已由房间锁或单连接串行保护，直接交给差异回写。
+         */
+        async insertReservation(row) {
+          if (driver !== 'mysql') { state.reservations.push(row); return true; }
+          const cols = mysqlColumns.reservations;
+          const sql = 'INSERT INTO reservations (' + cols.join(',') + ') SELECT ' + cols.map(() => '?').join(',')
+            + ' FROM DUAL'
+            + ' WHERE NOT EXISTS (SELECT 1 FROM reservations FORCE INDEX (reservations_room_day)'
+            + " WHERE room_id=? AND date_value=? AND status IN ('pending','approved') AND start_at<? AND end_at>?)"
+            + ' AND NOT EXISTS (SELECT 1 FROM room_blocks FORCE INDEX (room_blocks_room)'
+            + " WHERE room_id=? AND status='active' AND start_at<? AND end_at>?)";
+          const params = [...mysqlValues('reservations', row), row.roomId, row.date, row.endAt, row.startAt, row.roomId, row.endAt, row.startAt];
+          const inserted = await client.query(sql, params);
+          return inserted[0].affectedRows > 0;
+        },
+      };
+      const result = await fn(state, applied, tx);
       for (const [key, table] of Object.entries(tables)) {
         const pk = key === 'grants' ? 'user_id' : 'id';
         const currentIds = new Set(state[key].map(row => row.id));
@@ -156,7 +255,7 @@ async function openDatabase(options = {}) {
           } else {
             const cols = [pk, 'data'];
             const args = [row.id, json];
-            if (['identities', 'reservations', 'requests', 'feedback', 'sessions', 'notifications'].includes(key)) { cols.push('user_id'); args.push(row.userId); }
+            if (['identities', 'reservations', 'requests', 'feedback', 'sessions', 'notifications', 'punishments'].includes(key)) { cols.push('user_id'); args.push(row.userId); }
             if (['reservations', 'blocks'].includes(key)) { cols.push('room_id'); args.push(row.roomId); }
             const placeholders = args.map((_, i) => '$' + (i + 1)).join(',');
             await client.query('INSERT INTO ' + table + ' (' + cols.join(',') + ') VALUES (' + placeholders + ') ON CONFLICT (' + pk + ') DO UPDATE SET data=EXCLUDED.data', args);
@@ -169,10 +268,10 @@ async function openDatabase(options = {}) {
       if (client) await client.query('ROLLBACK');
       throw error;
     } finally {
-      if (driver === 'pg' && client || driver === 'mysql' && client) client.release();
-      release();
+      if (client && (driver === 'pg' || driver === 'mysql')) client.release();
+      for (const release of releases.reverse()) release();
     }
   }
-  return { driver, transact, close: () => driver === 'pglite' ? db.close() : db.end() };
+  return { driver, transact, lookup, close: () => driver === 'pglite' ? db.close() : db.end() };
 }
-module.exports = { openDatabase, mysqlDay };
+module.exports = { openDatabase, mysqlDay, createLockQueue };
