@@ -3,12 +3,18 @@
 <view class="home-content">
   <view wx:if="{{user.isAdmin}}" class="quick-links admin-quick-links"><quick-entry label="学生预约审核" icon="/assets/icons/calendar.svg" badge="{{adminStats.reservations > 0}}" bind:select="reviewBookings" /><quick-entry label="预约台账" icon="/assets/icons/notices.svg" tone="amber" bind:select="ledger" /><quick-entry label="会议室管理" icon="/assets/icons/admin.svg" tone="green" bind:select="manageRooms" /></view>
   <view wx:else class="quick-links"><quick-entry label="我的预约" icon="/assets/icons/calendar.svg" badge="{{unreadCount > 0}}" bind:select="bookings" /><quick-entry label="预约须知" icon="/assets/icons/notices.svg" tone="amber" bind:select="notices" /><quick-entry label="身份信息" icon="/assets/icons/profile.svg" tone="green" bind:select="identity" /></view>
+  <view wx:if="{{restriction}}" class="restriction-banner">
+    <view class="restriction-head">预约权限暂停中</view>
+    <view class="restriction-body">因违规记录，暂停至 {{restriction.endDate}}（剩余 {{restriction.remainingDays}} 天）。原因：{{restriction.reason}}</view>
+    <view class="restriction-foot">如有异议，请通过「我的 → 反馈中心」说明情况。</view>
+  </view>
   <view wx:if="{{user.isAdmin}}" class="admin-workbench">
     <view class="workbench-heading"><text class="workbench-title">工作台</text><text class="workbench-scope">全部五间会议室</text></view>
     <view wx:if="{{adminError}}" class="error">{{adminError}}<view class="link" bindtap="load">重新加载工作台</view></view>
     <view wx:elif="{{!adminStats}}" class="workbench-loading">正在读取管理待办…</view>
     <view wx:else class="workbench-card">
       <view class="workbench-row" bindtap="reviewUsers" role="button" aria-label="用户审核，{{adminStats.identities}}项待办" hover-class="workbench-pressed"><view class="workbench-icon"><image class="workbench-image" src="/assets/icons/profile.svg" mode="aspectFit" /><view wx:if="{{adminStats.identities}}" class="reminder-dot"></view></view><text class="workbench-label">用户审核</text><text class="workbench-count {{adminStats.identities ? 'has-pending' : ''}}">{{adminStats.identities}} 项待办</text><image class="workbench-arrow" src="/assets/icons/chevron.svg" mode="aspectFit" /></view>
+      <view class="workbench-row" bindtap="manageUsers" role="button" aria-label="用户管理，{{adminStats.punishments}}人受限" hover-class="workbench-pressed"><view class="workbench-icon"><image class="workbench-image" src="/assets/icons/alert.svg" mode="aspectFit" /><view wx:if="{{adminStats.punishments}}" class="reminder-dot"></view></view><text class="workbench-label">用户管理</text><text class="workbench-count {{adminStats.punishments ? 'has-pending' : ''}}">{{adminStats.punishments ? adminStats.punishments + ' 人受限' : '违规限制'}}</text><image class="workbench-arrow" src="/assets/icons/chevron.svg" mode="aspectFit" /></view>
       <view class="workbench-row" bindtap="reviewFeedback" role="button" aria-label="用户反馈，{{adminStats.feedback}}项待办" hover-class="workbench-pressed"><view class="workbench-icon"><image class="workbench-image" src="/assets/icons/feedback.svg" mode="aspectFit" /><view wx:if="{{adminStats.feedback}}" class="reminder-dot"></view></view><text class="workbench-label">用户反馈</text><text class="workbench-count {{adminStats.feedback ? 'has-pending' : ''}}">{{adminStats.feedback}} 项待办</text><image class="workbench-arrow" src="/assets/icons/chevron.svg" mode="aspectFit" /></view>
       <view class="workbench-total"><text>待审核预约 {{adminStats.reservations}} 项</text><text>预约记录共 {{adminStats.total}} 条</text></view>
     </view>

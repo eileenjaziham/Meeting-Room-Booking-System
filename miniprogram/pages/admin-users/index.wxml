@@ -1,0 +1,56 @@
+<view class="page">
+  <view class="title admin-title">用户管理</view>
+  <view class="notice">限制期间该用户不能新建预约，取消预约与提交意见反馈不受影响。时长可选 {{minDays}}—{{maxDays}} 天，到期自动失效；确有特殊情况可提前解除。</view>
+
+  <view class="field">
+    <input value="{{keyword}}" bindinput="keyword" bindconfirm="search" confirm-type="search" placeholder="按姓名或学工号搜索" />
+  </view>
+
+  <view wx:if="{{error}}" class="error">{{error}}<view class="link" bindtap="load">刷新列表</view></view>
+  <view wx:if="{{loading}}" class="empty">正在读取用户…</view>
+  <view wx:elif="{{!users.length && !error}}" class="empty">没有匹配的用户</view>
+
+  <view wx:for="{{users}}" wx:key="id" class="card user-card {{item.punishment ? 'restricted' : ''}}" data-id="{{item.id}}" bindtap="select" hover-class="tap-pressed" role="button">
+    <view class="row">
+      <text class="subtitle user-name">{{item.name || '未填写姓名'}}</text>
+      <text class="badge {{item.badge}}">{{item.badgeText}}</text>
+    </view>
+    <view class="muted">{{item.identityText}} · 学工号 {{item.studentNo || '未填写'}}{{item.isAdmin ? ' · 管理员' : ''}}</view>
+    <view wx:if="{{item.punishment}}" class="restriction">限制至 {{item.punishment.endDate}}，剩余 {{item.punishment.remainingDays}} 天 · {{item.punishment.reason}}</view>
+  </view>
+
+  <view wx:if="{{selected && !selected.punishment}}" class="card editor">
+    <view class="subtitle">限制 {{selected.name || '该用户'}} 的预约权限</view>
+    <view class="filters">
+      <view wx:for="{{presets}}" wx:key="value" class="chip {{days == item.value ? 'active' : ''}}" data-value="{{item.value}}" bindtap="preset">{{item.label}}</view>
+    </view>
+    <view class="field">
+      <text class="label">限制天数（{{minDays}}—{{maxDays}} 天）</text>
+      <input type="number" value="{{days}}" bindinput="days" placeholder="{{minDays}}" />
+    </view>
+    <view class="field">
+      <text class="label">限制原因（会通知该用户）</text>
+      <textarea value="{{reason}}" bindinput="reason" maxlength="200" placeholder="如：多次预约后未使用，长期占用会议室资源" />
+    </view>
+    <view class="actions">
+      <button class="danger" bindtap="submit" disabled="{{busy}}" loading="{{busy}}">施加限制</button>
+      <button class="secondary" bindtap="cancel" disabled="{{busy}}">取消</button>
+    </view>
+  </view>
+
+  <view wx:if="{{selected && selected.punishment}}" class="card editor">
+    <view class="subtitle">解除 {{selected.name || '该用户'}} 的限制</view>
+    <view class="kv"><text>限制原因</text><text>{{selected.punishment.reason}}</text></view>
+    <view class="kv"><text>生效日期</text><text>{{selected.punishment.startDate}}</text></view>
+    <view class="kv"><text>到期日期</text><text>{{selected.punishment.endDate}}</text></view>
+    <view class="kv"><text>剩余天数</text><text>{{selected.punishment.remainingDays}} 天</text></view>
+    <view class="field">
+      <text class="label">解除原因（会通知该用户）</text>
+      <textarea value="{{reason}}" bindinput="reason" maxlength="200" placeholder="如：本人已说明情况并承诺改正" />
+    </view>
+    <view class="actions">
+      <button class="success" bindtap="unpunish" disabled="{{busy}}" loading="{{busy}}">提前解除</button>
+      <button class="secondary" bindtap="cancel" disabled="{{busy}}">取消</button>
+    </view>
+  </view>
+</view>
