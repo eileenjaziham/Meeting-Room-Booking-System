@@ -3,7 +3,7 @@
 原生微信小程序前端 + 独立 Spring Boot 后端的课程项目。首页沿用提供的 Pixso 校园背景、三快捷入口、日历、蓝白圆角卡片、红绿占用条及首页/我的导航。**当前可运行的是本地课程开发环境，使用虚构测试身份；尚未部署 CloudBase 或接入学校 SSO。**
 
 > 本仓库只保留小程序前端、设计素材与文档。业务后端已抽离为独立 Java 工程：
-> **`D:\work\school\Meeting-Room-Booking-System-Backend`**（Spring Boot 4 + MyBatis-Plus + MySQL）。
+> **`Meeting-Room-Booking-System-Backend`**（Spring Boot 4 + MyBatis-Plus + MySQL）。
 > 原 `server/`（Node.js）、`cloudfunctions/`（微信云函数）及相关脚本、测试已移除。
 
 2026-11-23 规则更新：五间房容量和设备以 Pixso 为准（7060/7081/7091：10 人、屏幕；7052：40 人、屏幕；7119：100 人、投影/音响/话筒）。**含今天在内可预约 7 天**，服务器按北京时间校验；超出范围请电话联系曹闯老师申请，页面按要求只展示 QQ：28061535。预约日期自动显示星期，无需选择年份。详见[最新业务变更](docs/decisions-2026-11-23.md)。
@@ -23,7 +23,7 @@ mysql -uroot -p --default-character-set=utf8mb4 < database/mysql-init.sql
 **第二步：启动后端。** 库连接参数在 `Meeting-Room-Booking-System-Backend` 的 `application.yml` 中（默认 `root/1234`，可用 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD` 覆盖），监听 `http://127.0.0.1:3000`：
 
 ```powershell
-cd D:\work\school\Meeting-Room-Booking-System-Backend
+cd ..\Meeting-Room-Booking-System-Backend
 java -jar target\meeting-room-booking-backend-1.0.0.jar
 ```
 
