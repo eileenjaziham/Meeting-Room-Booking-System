@@ -1,4 +1,4 @@
-// 由shared/booking-policy.json生成；运行npm run cloud:prepare同步。
+// 由shared/booking-policy.json生成；运行 npm run policy:sync 同步，请勿手工编辑。
 module.exports = {
   "bookingDays": 7,
   "maxAdvanceDays": 6,

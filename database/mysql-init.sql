@@ -1,11 +1,11 @@
--- 由 scripts/db-sql.js 依据 server/schema.mysql.sql 与 server/seed.js 生成，请勿手工编辑。
--- 重新生成：npm run db:sql
+-- 后端数据库初始化脚本（建库 + 建表 + 演示数据），供 Spring Boot 后端使用。
+-- 后端工程：D:\work\school\Meeting-Room-Booking-System-Backend
 --
--- 纯 SQL 初始化（需要 MySQL 8.0.16+ 的 mysql 客户端，项目根目录执行）：
+-- 执行方式（需要 MySQL 8.0.16+ 的 mysql 客户端，在本仓库根目录执行）：
 --   mysql -uroot -p --default-character-set=utf8mb4 < database/mysql-init.sql
--- 更推荐 npm run db:init：它会按 .env 自动建库、建表、写入同样的初始数据并打印摘要。
 --
--- 目标库：`meeting_room_booking`（改用其他库名时，把文件里三处库名一起替换，或直接跑 npm run db:init）
+-- 目标库：`meeting_room_booking`（改用其他库名时，把下面三处库名和 backend 的
+-- application.yml / DB_URL 一起替换）。脚本可重复执行，已有数据不会被重复写入。
 
 SET NAMES utf8mb4;
 CREATE DATABASE IF NOT EXISTS `meeting_room_booking` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
