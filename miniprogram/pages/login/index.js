@@ -2,11 +2,14 @@ const api = require('../../utils/api');
 const navigation = require('../../utils/login-navigation');
 
 Page({
-  data: { submitting: false, error: '', account: '', password: '', accountError: '', passwordError: '' },
+  data: { submitting: false, error: '', account: '', password: '', accountError: '', passwordError: '', showPassword: false },
   onLoad(query) { this.destination = navigation.destination(query); if (query && query.reason === 'expired') this.setData({ error: '登录已失效，请重新登录。' }); },
-  onShow() { this.setData({ submitting: false }); },
+  onShow() { this.setData({ submitting: false, showPassword: false }); },
+  // 长按眼睛看明文，松手立即恢复掩码；离开页面或失焦也要复位，避免密码停留在明文状态。
+  peek() { if (!this.data.showPassword) this.setData({ showPassword: true }); },
+  unpeek() { if (this.data.showPassword) this.setData({ showPassword: false }); },
   field(e) { const field = e.currentTarget.dataset.field; this.setData({ [field]: e.detail.value, [field + 'Error']: '', error: '' }); },
-  blur(e) { this.validateField(e.currentTarget.dataset.field, this.data[e.currentTarget.dataset.field]); },
+  blur(e) { if (this.data.showPassword) this.setData({ showPassword: false }); this.validateField(e.currentTarget.dataset.field, this.data[e.currentTarget.dataset.field]); },
   validateField(field, value) { const message = String(value || '').trim() ? '' : field === 'account' ? '请输入账号' : '请输入密码'; this.setData({ [field + 'Error']: message }); return !message; },
   async submit() {
     if (this.data.submitting) return;
