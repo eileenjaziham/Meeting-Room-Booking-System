@@ -2,7 +2,7 @@ const api = require('../../utils/api');
 const dates = require('../../utils/date');
 const bookingPolicy = require('../../booking-policy');
 Page({
-  data: { date: dates.today(), dateLabel: dates.label(dates.today()), firstDate: dates.today(), lastDate: dates.addDays(dates.today(), bookingPolicy.maxAdvanceDays), rooms: [], loading: false, error: '', user: null, adminStats:null,adminError:'',bookingDates:{},unreadCount:0,restriction:null, expanded: false, weekdays: ['日','一','二','三','四','五','六'], statusHeight: 24, canPrevMonth: false, canNextMonth: false },
+  data: { date: dates.today(), dateLabel: dates.label(dates.today()), firstDate: dates.today(), lastDate: dates.addDays(dates.today(), bookingPolicy.maxAdvanceDays), rooms: [], loading: false, error: '', user: null, adminStats:null,adminError:'',bookingDates:{},unreadCount:0,restriction:null, expanded: false, weekdays: ['日','一','二','三','四','五','六'], statusHeight: 24, canPrevMonth: false, canNextMonth: false, checkinCount: 0 },
   onLoad() { const info = wx.getWindowInfo(); this.setData({ statusHeight: info.statusBarHeight }); this.setMonth(this.data.date); },
   onShow() { this.visible=true;this.startReminderPolling();return this.load(); },
   onHide(){this.visible=false;this.stopReminderPolling();},
@@ -33,13 +33,15 @@ Page({
       if (requestedDate < window.first || requestedDate > window.last) requestedDate = window.first;
       this.setData({ user, date: requestedDate, dateLabel: dates.label(requestedDate), firstDate: window.first, lastDate: window.last,bookingDates:reminders&&reminders.bookingDates||{},unreadCount:reminders&&reminders.unreadCount||0,restriction:restriction||null });
       this.setMonth(requestedDate);
-      const [schedule,dashboard]=await Promise.allSettled([
+      const [schedule,dashboard,myBookings]=await Promise.allSettled([
         !user.isAdmin&&user.verification==='approved'?api.call('rooms.list',{date:requestedDate}):Promise.resolve([]),
-        user.isAdmin?api.call('admin.dashboard'):Promise.resolve(null)
+        user.isAdmin?api.call('admin.dashboard'):Promise.resolve(null),
+        // 首页「会议签到」入口的红点依赖这里的 canCheckin，只在已核验的普通用户下请求。
+        !user.isAdmin&&user.verification==='approved'?api.call('reservation.mine',{status:'',date:''}):Promise.resolve([])
       ]);
       if(sequence!==this.sequence)return;
-      for(const result of [schedule,dashboard])if(result.status==='rejected'&&result.reason.code==='UNAUTHENTICATED')throw result.reason;
-      this.setData({rooms:schedule.status==='fulfilled'?schedule.value:[],error:schedule.status==='rejected'?schedule.reason.message:'',adminStats:dashboard.status==='fulfilled'?dashboard.value:null,adminError:dashboard.status==='rejected'?dashboard.reason.message:'',loading:false});
+      for(const result of [schedule,dashboard,myBookings])if(result.status==='rejected'&&result.reason.code==='UNAUTHENTICATED')throw result.reason;
+      this.setData({rooms:schedule.status==='fulfilled'?schedule.value:[],error:schedule.status==='rejected'?schedule.reason.message:'',adminStats:dashboard.status==='fulfilled'?dashboard.value:null,adminError:dashboard.status==='rejected'?dashboard.reason.message:'',checkinCount:myBookings.status==='fulfilled'?(myBookings.value||[]).filter(x=>x.canCheckin).length:0,loading:false});
     } catch (e) { if (sequence === this.sequence) { if(e.code==='UNAUTHENTICATED')this.setData({user:null}); api.error(this, e); } }
   },
   setMonth(day) { const [year,month] = day.split('-').map(Number); this.setData({ year, month }); this.rebuild(); },
@@ -59,6 +61,7 @@ Page({
   login() { wx.navigateTo({url:'/pages/login/index'}); },
   identity() { wx.navigateTo({url:'/pages/identity/index'}); },
   bookings() { wx.navigateTo({url:'/pages/reservations/index'}); },
+  checkinEntry() { wx.navigateTo({url:'/pages/checkin/index'}); },
   openAdmin(url){if(this.data.user&&this.data.user.isAdmin)wx.navigateTo({url});},
   reviewBookings(){this.openAdmin('/pages/admin-records/index?status=pending');},
   ledger(){this.openAdmin('/pages/admin-records/index');},

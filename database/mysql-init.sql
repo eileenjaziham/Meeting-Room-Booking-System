@@ -28,7 +28,10 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS rooms (
   id VARCHAR(191) NOT NULL PRIMARY KEY, number VARCHAR(50) NOT NULL, capacity INT NULL, location VARCHAR(255) NOT NULL, equipment VARCHAR(255) NOT NULL, open_time VARCHAR(50) NOT NULL,
-  photo MEDIUMTEXT NULL, photo_note VARCHAR(255) NULL, settings_version VARCHAR(100) NULL
+  photo MEDIUMTEXT NULL, photo_note VARCHAR(255) NULL, settings_version VARCHAR(100) NULL,
+  -- 签到定位基准点，坐标系 GCJ-02（与微信 wx.getLocation type=gcj02 一致）。
+  -- 为 NULL 时该房间不做距离校验，只记录签到坐标。
+  latitude DECIMAL(10,7) NULL, longitude DECIMAL(10,7) NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS admin_grants (
@@ -47,10 +50,14 @@ CREATE TABLE IF NOT EXISTS reservations (
   start_at BIGINT NOT NULL, end_at BIGINT NOT NULL, responsible_teacher VARCHAR(100) NOT NULL, borrower_name VARCHAR(100) NOT NULL, purpose VARCHAR(500) NOT NULL, attendees INT NOT NULL,
   phone VARCHAR(20) NOT NULL, notes VARCHAR(1000) NOT NULL DEFAULT '', applicant_name VARCHAR(100) NOT NULL, student_no VARCHAR(64) NOT NULL, identity_type VARCHAR(20) NULL, status VARCHAR(20) NOT NULL,
   created_at BIGINT NOT NULL, state_changed_at BIGINT NULL, reviewed_by VARCHAR(191) NULL, reviewed_at BIGINT NULL, reason VARCHAR(500) NULL, cancelled_by VARCHAR(191) NULL, cancelled_at BIGINT NULL, cancellation_type VARCHAR(50) NULL, block_id VARCHAR(191) NULL,
-  KEY reservations_room_day (room_id, date_value), KEY reservations_owner (user_id, status), KEY reservations_time (room_id, start_at, end_at),
+  -- 签到：会议开始后 15 分钟内、定位在房间 200 米内、且上传现场照片才算成功。
+  -- checkin_photo 存 data URL，比较大，列表查询一律不取这一列。
+  checkin_at BIGINT NULL, checkin_photo MEDIUMTEXT NULL, checkin_lat DECIMAL(10,7) NULL, checkin_lng DECIMAL(10,7) NULL, checkin_distance INT NULL,
+  KEY reservations_room_day (room_id, date_value), KEY reservations_owner (user_id, status), KEY reservations_time (room_id, start_at, end_at), KEY reservations_checkin (status, start_at),
   CONSTRAINT reservations_user_fk_v2 FOREIGN KEY (user_id) REFERENCES users(id), CONSTRAINT reservations_room_fk_v2 FOREIGN KEY (room_id) REFERENCES rooms(id),
   CONSTRAINT reservations_time_check_v2 CHECK (start_at < end_at), CONSTRAINT reservations_attendees_check_v2 CHECK (attendees > 0),
-  CONSTRAINT reservations_status_check_v2 CHECK (status IN ('pending','approved','rejected','cancelled','expired','completed'))
+  -- no_show = 开始后 15 分钟仍未签到，时段已释放给他人。
+  CONSTRAINT reservations_status_check_v2 CHECK (status IN ('pending','approved','rejected','cancelled','expired','completed','no_show'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS idempotency (
@@ -99,13 +106,16 @@ CREATE TABLE IF NOT EXISTS punishments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 会议室：五间固定房间，重复执行只刷新资料，不删房间。
-INSERT INTO rooms (id,number,capacity,location,equipment,open_time,photo,photo_note,settings_version) VALUES
-('7060','7060',10,'南湖校区综合楼七楼','屏幕','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23'),
-('7081','7081',10,'南湖校区综合楼七楼','屏幕','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23'),
-('7091','7091',10,'南湖校区综合楼七楼','屏幕','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23'),
-('7119','7119',100,'南湖校区综合楼七楼','投影、音响、话筒','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23'),
-('7052','7052',40,'南湖校区综合楼七楼','屏幕','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23')
-ON DUPLICATE KEY UPDATE number=VALUES(number), capacity=VALUES(capacity), location=VALUES(location), equipment=VALUES(equipment), open_time=VALUES(open_time), photo=VALUES(photo), photo_note=VALUES(photo_note), settings_version=VALUES(settings_version);
+-- 坐标取「华中师范大学南湖校区 · 教学实验综合楼（雄楚大道382号）」GCJ-02 点位，
+-- 五间房在同一栋楼（7 楼为计算机学院办公区），共用一个基准点即可；
+-- 若后续实测有偏差，直接 UPDATE rooms SET latitude=?, longitude=? WHERE id=?; 校准。
+INSERT INTO rooms (id,number,capacity,location,equipment,open_time,photo,photo_note,settings_version,latitude,longitude) VALUES
+('7060','7060',10,'南湖校区综合楼七楼','屏幕','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23',30.5085480,114.3591840),
+('7081','7081',10,'南湖校区综合楼七楼','屏幕','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23',30.5085480,114.3591840),
+('7091','7091',10,'南湖校区综合楼七楼','屏幕','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23',30.5085480,114.3591840),
+('7119','7119',100,'南湖校区综合楼七楼','投影、音响、话筒','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23',30.5085480,114.3591840),
+('7052','7052',40,'南湖校区综合楼七楼','屏幕','08:00—22:00','/assets/meeting.png','原型示意图，非该房间实拍','pixso-2026-11-23',30.5085480,114.3591840)
+ON DUPLICATE KEY UPDATE number=VALUES(number), capacity=VALUES(capacity), location=VALUES(location), equipment=VALUES(equipment), open_time=VALUES(open_time), photo=VALUES(photo), photo_note=VALUES(photo_note), settings_version=VALUES(settings_version), latitude=VALUES(latitude), longitude=VALUES(longitude);
 
 -- 演示账号：仅用于本地开发登录，不代表真实身份；重复执行会把密码重置为默认值。
 INSERT INTO users (id,password,name,student_no,identity_type,verification,phone) VALUES

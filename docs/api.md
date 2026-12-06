@@ -18,6 +18,8 @@
 | reservation.mine | status?, date? | 本人预约筛选 |
 | reservation.detail | id | 仅本人普通详情，ID 猜测不能越权 |
 | reservation.cancel | id | 仅本人待确认/成功预约；距开始至少5小时（含边界）；不足返回CANCELLATION_CUTOFF |
+| reservation.checkin | id, photo, latitude, longitude | 仅本人已通过预约；须在开始后15分钟内；photo 为 data:image/(png\|jpeg\|webp);base64 数据地址（≤2,000,000字符）；latitude/longitude 为 GCJ-02 坐标，距会议室基准点≤200米；重复签到 CHECKIN_DONE |
+| reservation.checkinPhoto | id | 仅本人或授权负责人；返回 `{photo}` 数据地址，未签到返回 NOT_FOUND |
 | admin.cancelReservation | id, reason | 独立授权管理员取消有效预约；原因1—200字，取消、通知、审计同一事务，不受5小时限制 |
 | admin.dashboard | 无 | 授权负责人；预约/身份待办和总记录数 |
 | admin.reservations | roomId?, date?, status?, applicant? | 负责人；按房、日、状态、姓名/学工号筛选 |
@@ -44,4 +46,6 @@
 
 占用条对象只有 `{start,end,label}`，有效预约为“已占用”，停用安排为“停用”；不返回预约ID、申请人姓名、电话、用途或待确认/成功的区别，停用原因仅管理员及受影响预约本人可查。查询不预留时段。
 
-主要错误码：VALIDATION、IDENTITY_REQUIRED、FORBIDDEN、UNAUTHENTICATED、NOT_FOUND、TIME_RANGE、PAST_TIME、CAPACITY、CONFLICT、STATE、IDENTITY_CONFLICT、IDEMPOTENCY_MISMATCH。页面显示错误并提供刷新/重试；审批冲突须刷新最新状态。
+签到与时段释放：预约开始后15分钟内可签到，须同时满足「现场拍照」与「定位在会议室200米内」，两者缺一不可。定位使用 GCJ-02（与 `wx.getLocation({type:'gcj02'})` 一致），会议室基准点写在 `rooms.latitude/longitude`，未配置坐标的房间跳过距离校验并在日志告警。超过15分钟未签到，记录状态转为 `no_show`（文案「未签到释放」），该时段立即释放给他人；状态在预约列表、详情、房间日程、新建预约四个入口都会先行落库，因此冲突判定读到的是释放后的真实状态。已签到但仍在进行中的记录，`status` 仍为 approved，`statusText` 返回「已签到」。
+
+主要错误码：VALIDATION、IDENTITY_REQUIRED、FORBIDDEN、UNAUTHENTICATED、NOT_FOUND、TIME_RANGE、PAST_TIME、CAPACITY、CONFLICT、STATE、IDENTITY_CONFLICT、IDEMPOTENCY_MISMATCH、CHECKIN_WINDOW、CHECKIN_DONE、CHECKIN_DISTANCE、PHOTO_SIZE。页面显示错误并提供刷新/重试；审批冲突须刷新最新状态。

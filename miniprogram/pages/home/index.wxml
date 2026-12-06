@@ -2,7 +2,7 @@
 <view style="height:{{statusHeight}}px"></view><view class="hero"></view>
 <view class="home-content">
   <view wx:if="{{user.isAdmin}}" class="quick-links admin-quick-links"><quick-entry label="学生预约审核" icon="/assets/icons/calendar.svg" badge="{{adminStats.reservations > 0}}" bind:select="reviewBookings" /><quick-entry label="预约台账" icon="/assets/icons/notices.svg" tone="amber" bind:select="ledger" /><quick-entry label="会议室管理" icon="/assets/icons/admin.svg" tone="green" bind:select="manageRooms" /></view>
-  <view wx:else class="quick-links"><quick-entry label="我的预约" icon="/assets/icons/calendar.svg" badge="{{unreadCount > 0}}" bind:select="bookings" /><quick-entry label="预约须知" icon="/assets/icons/notices.svg" tone="amber" bind:select="notices" /><quick-entry label="身份信息" icon="/assets/icons/profile.svg" tone="green" bind:select="identity" /></view>
+  <view wx:else class="quick-links"><quick-entry label="会议签到" icon="/assets/icons/checkin.svg" badge="{{checkinCount > 0}}" bind:select="checkinEntry" /><quick-entry label="我的预约" icon="/assets/icons/calendar.svg" badge="{{unreadCount > 0}}" bind:select="bookings" /><quick-entry label="预约须知" icon="/assets/icons/notices.svg" tone="amber" bind:select="notices" /><quick-entry label="身份信息" icon="/assets/icons/profile.svg" tone="green" bind:select="identity" /></view>
   <view wx:if="{{restriction}}" class="restriction-banner">
     <view class="restriction-head">预约权限暂停中</view>
     <view class="restriction-body">因违规记录，暂停至 {{restriction.endDate}}（剩余 {{restriction.remainingDays}} 天）。原因：{{restriction.reason}}</view>
