@@ -4,9 +4,21 @@ function stamp(value){return value?new Date(value+8*3600000).toISOString().repla
 const STAGE_TEXT={photo:'正在打开相机…',location:'正在获取定位…',submit:'正在提交签到…'};
 const actions=require('../../utils/reservation-actions');
 Page({
- data:{record:null,admin:false,reason:'',cancelReason:'',busy:false,error:'',createdAt:'',reviewedAt:'',cancelledAt:'',cancelDeadline:'',checkinBusy:false,checkinStage:'',checkinAtText:'',checkinDeadlineText:'',photoBusy:false},
+ data:{record:null,admin:false,reason:'',cancelReason:'',busy:false,error:'',createdAt:'',reviewedAt:'',cancelledAt:'',cancelDeadline:'',checkinBusy:false,checkinStage:'',checkinAtText:'',checkinDeadlineText:'',photoBusy:false,checkinPhoto:'',checkinPhotoError:''},
  onLoad(q){this.id=q.id;this.setData({admin:q.admin==='1'});},onShow(){return this.load();},
- async load(){try{const record=await api.call(this.data.admin?'admin.reservationDetail':'reservation.detail',{id:this.id});this.setData({record,error:'',createdAt:stamp(record.createdAt),reviewedAt:stamp(record.reviewedAt),cancelledAt:stamp(record.cancelledAt),cancelDeadline:stamp(record.cancelDeadline),checkinAtText:stamp(record.checkinAt),checkinDeadlineText:stamp(record.checkinDeadline)});if(!this.data.admin)await actions.markRead(this.id);}catch(e){api.error(this,e);}},
+ async load(){try{const record=await api.call(this.data.admin?'admin.reservationDetail':'reservation.detail',{id:this.id});this.setData({record,error:'',createdAt:stamp(record.createdAt),reviewedAt:stamp(record.reviewedAt),cancelledAt:stamp(record.cancelledAt),cancelDeadline:stamp(record.cancelDeadline),checkinAtText:stamp(record.checkinAt),checkinDeadlineText:stamp(record.checkinDeadline)});if(!this.data.admin)await actions.markRead(this.id);else if(record.hasCheckinPhoto)this.loadCheckinPhoto();}catch(e){api.error(this,e);}},
+ // 管理端进页就拉签到照片，直接显示缩略图，不用再点“查看签到照片”。
+ async loadCheckinPhoto(){
+  if(this.data.photoBusy||this.data.checkinPhoto)return;
+  this.setData({photoBusy:true,checkinPhotoError:''});
+  try{
+   const data=await api.call('reservation.checkinPhoto',{id:this.id});
+   const photo=String(data&&data.photo||'');
+   if(!photo)throw new Error('该预约还没有签到照片');
+   this.setData({checkinPhoto:photo});
+  }catch(e){this.setData({checkinPhotoError:e.message||'签到照片加载失败'});}
+  finally{this.setData({photoBusy:false});}
+ },
  reason(e){this.setData({reason:e.detail.value});},cancelReason(e){this.setData({cancelReason:e.detail.value});},
  cancel(){return actions.cancel(this,{id:this.id,admin:this.data.admin,reason:this.data.cancelReason});},
  async checkin(){
@@ -25,8 +37,9 @@ Page({
   if(this.data.photoBusy)return;
   this.setData({photoBusy:true});
   try{
-   const data=await api.call('reservation.checkinPhoto',{id:this.id});
-   const base64=String(data.photo||'').replace(/^data:image\/[a-z]+;base64,/,'');
+   let photo=this.data.checkinPhoto;
+   if(!photo){const data=await api.call('reservation.checkinPhoto',{id:this.id});photo=String(data.photo||'');this.setData({checkinPhoto:photo});}
+   const base64=String(photo||'').replace(/^data:image\/[a-z]+;base64,/,'');
    const path=wx.env.USER_DATA_PATH+'/checkin-'+Date.now()+'.jpg';
    await new Promise((resolve,reject)=>wx.getFileSystemManager().writeFile({filePath:path,data:base64,encoding:'base64',success:resolve,fail:reject}));
    await new Promise((resolve,reject)=>wx.previewImage({urls:[path],success:resolve,fail:reject}));

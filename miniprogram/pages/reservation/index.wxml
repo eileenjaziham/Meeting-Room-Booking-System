@@ -14,6 +14,18 @@
    <block wx:elif="{{record.canCheckin}}"><view class="muted">签到限会议开始后 15 分钟内，需现场拍照，且定位须在会议室 200 米范围内。超时未签到，该时段会自动释放给其他人。</view><button class="success checkin-button" bindtap="checkin" disabled="{{checkinBusy}}" loading="{{checkinBusy}}">{{checkinBusy ? (checkinStage || '签到中…') : '现场签到'}}</button><view class="muted">签到截止：{{checkinDeadlineText}}（北京时间）</view></block>
    <block wx:else><view class="muted">签到将在会议开始（{{record.start}}）后开放，截止 {{checkinDeadlineText}}。请到达会议室附近后再签到。</view></block>
   </view>
+  <view wx:if="{{admin && record.checkinAt}}" class="card">
+   <view class="subtitle">会议签到</view>
+   <view class="kv"><text>签到时间</text><text>{{checkinAtText}}</text></view>
+   <view wx:if="{{record.checkinDistance !== null && record.checkinDistance !== undefined}}" class="kv"><text>签到位置</text><text>距会议室约 {{record.checkinDistance}} 米</text></view>
+   <block wx:if="{{record.hasCheckinPhoto}}">
+    <image wx:if="{{checkinPhoto}}" class="checkin-photo" src="{{checkinPhoto}}" mode="aspectFill" bindtap="viewPhoto" aria-label="签到照片，点击查看大图" />
+    <view wx:elif="{{checkinPhotoError}}" class="muted">{{checkinPhotoError}}</view>
+    <view wx:else class="muted">正在加载签到照片…</view>
+    <view wx:if="{{checkinPhoto}}" class="muted">点击照片可查看大图。</view>
+   </block>
+   <view class="muted">预约人已完成现场签到（拍照 + 定位）。</view>
+  </view>
   <view wx:if="{{admin && record.status === 'pending'}}" class="card"><text class="label">拒绝原因（拒绝必填，最多500字）</text><textarea value="{{reason}}" bindinput="reason" maxlength="500" /><view class="actions"><button class="danger" data-decision="reject" bindtap="review" disabled="{{busy}}">拒绝</button><button class="success" data-decision="approve" bindtap="review" disabled="{{busy}}">批准</button></view></view>
   <view wx:if="{{admin && record.canAdminCancel}}" class="card"><view class="subtitle">管理员取消预约</view><view class="muted">可取消他人的有效预约，不受提前5小时限制。原因将通知预约人。</view><label class="field"><text class="label">取消原因 <text class="required">*</text></text><textarea value="{{cancelReason}}" bindinput="cancelReason" maxlength="200" disabled="{{busy}}" placeholder="请输入取消原因（最多200字）" /></label><button class="danger" bindtap="cancel" disabled="{{busy}}" loading="{{busy}}">管理员取消此预约</button></view>
   <view wx:if="{{!admin && (record.status === 'pending' || record.status === 'approved')}}" class="card"><view class="muted">须至少提前5小时取消。自助取消截止：{{cancelDeadline}}（北京时间）。</view><button class="danger cancel-booking" bindtap="cancel" disabled="{{busy || !record.canCancel}}" loading="{{busy}}">取消预约</button><view wx:if="{{!record.canCancel}}" class="notice cancellation-note">距会议开始不足5小时，无法自助取消。如需处理请联系曹闯老师，QQ：28061535。</view></view>
