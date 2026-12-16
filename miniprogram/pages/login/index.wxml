@@ -2,7 +2,7 @@
   <image class="login-background" src="/assets/login-background.jpeg" mode="aspectFill" aria-label="校园建筑背景" />
   <view class="login-scrim" aria-hidden="true"></view>
   <view class="login-content">
-    <view class="brand-lockup"><view class="brand-mark" aria-hidden="true">CCNU</view><view class="brand-kicker">计算机学院 · 会议室预约</view></view>
+    <view class="brand-lockup"><image class="brand-logo" src="/assets/college-logo.png" mode="widthFix" aria-label="华中师范大学计算机学院" /><view class="brand-kicker">计算机学院会议室预约</view></view>
     <view class="login-card">
       <view class="login-heading">欢迎登录</view>
       <view class="login-subtitle">使用已核验账号登录会议室预约系统</view>
@@ -12,7 +12,6 @@
         <view class="field field-password"><text class="label">密码</text><view class="input-shell has-eye {{passwordError ? 'input-invalid' : ''}}"><input name="password" value="{{password}}" data-field="password" bindinput="field" bindblur="blur" type="text" password="{{!showPassword}}" maxlength="50" placeholder="请输入密码" placeholder-class="input-placeholder" confirm-type="done" cursor-spacing="24" /><view class="eye {{showPassword ? 'active' : ''}}" bindtouchstart="peek" bindtouchend="unpeek" bindtouchcancel="unpeek" role="button" aria-label="长按预览密码"><image class="eye-image" src="/assets/icons/eye.svg" mode="aspectFit" aria-hidden="true" /></view></view><text wx:if="{{passwordError}}" class="field-error">{{passwordError}}</text></view>
         <button class="login-submit" formType="submit" loading="{{submitting}}" disabled="{{submitting}}">登录</button>
       </form>
-      <view class="login-note"><view class="note-dot" aria-hidden="true"></view><text>已通过身份核验的学生、教师和负责人可直接登录</text></view>
     </view>
     <view class="login-footer">仅限华中师范大学计算机学院师生使用</view>
   </view>

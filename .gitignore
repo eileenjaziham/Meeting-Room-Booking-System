@@ -6,3 +6,4 @@ project.private.config.json
 .idea/
 .workbuddy/
 resource/
+data/local/
