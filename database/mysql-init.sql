@@ -53,16 +53,32 @@ CREATE TABLE IF NOT EXISTS reservations (
   -- 签到：会议开始后 15 分钟内、定位在房间 200 米内、且上传现场照片才算成功。
   -- checkin_photo 存 data URL，比较大，列表查询一律不取这一列。
   checkin_at BIGINT NULL, checkin_photo MEDIUMTEXT NULL, checkin_lat DECIMAL(10,7) NULL, checkin_lng DECIMAL(10,7) NULL, checkin_distance INT NULL,
-  KEY reservations_room_day (room_id, date_value), KEY reservations_owner (user_id, status), KEY reservations_time (room_id, start_at, end_at), KEY reservations_checkin (status, start_at),
+  -- 自动审核与冲突分配（2026-12-16）：room_id 为实际分配房间，original_room_id 为原选房间。
+  original_room_id VARCHAR(191) NULL, accept_swap TINYINT NOT NULL DEFAULT 0,
+  category VARCHAR(40) NULL, priority INT NULL, rule_version VARCHAR(40) NULL,
+  batch_id VARCHAR(40) NULL, estimated_batch_at BIGINT NULL, fail_reason VARCHAR(500) NULL, supplement_note VARCHAR(500) NULL,
+  -- 用途类别声明（2026-12-17）：用户所选类别与“声明与文本不一致”抽查标记。
+  declared_type VARCHAR(40) NULL, spot_check TINYINT NOT NULL DEFAULT 0,
+  KEY reservations_room_day (room_id, date_value), KEY reservations_owner (user_id, status), KEY reservations_time (room_id, start_at, end_at), KEY reservations_checkin (status, start_at), KEY reservations_batch (status, created_at),
   CONSTRAINT reservations_user_fk_v2 FOREIGN KEY (user_id) REFERENCES users(id), CONSTRAINT reservations_room_fk_v2 FOREIGN KEY (room_id) REFERENCES rooms(id),
   CONSTRAINT reservations_time_check_v2 CHECK (start_at < end_at), CONSTRAINT reservations_attendees_check_v2 CHECK (attendees > 0),
   -- no_show = 开始后 15 分钟仍未签到，时段已释放给他人。
-  CONSTRAINT reservations_status_check_v2 CHECK (status IN ('pending','approved','rejected','cancelled','expired','completed','no_show'))
+  -- auto_pending/manual_pending 待审核；unassigned 未分配；timely_missed 未能及时审核/分配；
+  -- pending 仅存量兼容，迁移后不再产生。
+  CONSTRAINT reservations_status_check_v2 CHECK (status IN ('pending','auto_pending','manual_pending','unassigned','timely_missed','approved','rejected','cancelled','expired','completed','no_show'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS idempotency (
   id VARCHAR(191) NOT NULL PRIMARY KEY, user_id VARCHAR(191) NOT NULL, fingerprint CHAR(64) NOT NULL, reservation_id VARCHAR(191) NOT NULL, created_at BIGINT NOT NULL,
   CONSTRAINT idempotency_user_fk_v2 FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 自动审核批次记录：主键即批次号（如 b202612161430），唯一键防多实例重复执行同一批次。
+CREATE TABLE IF NOT EXISTS review_batches (
+  id VARCHAR(40) NOT NULL PRIMARY KEY, deadline_at BIGINT NOT NULL, started_at BIGINT NULL, finished_at BIGINT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'running', solver_status VARCHAR(40) NULL,
+  assigned_count INT NOT NULL DEFAULT 0, total_count INT NOT NULL DEFAULT 0, fail_reason VARCHAR(500) NULL, retry_count INT NOT NULL DEFAULT 0,
+  CONSTRAINT review_batches_status_check CHECK (status IN ('running','success','partial','failed'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS audit_logs (

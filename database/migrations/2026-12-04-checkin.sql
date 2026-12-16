@@ -70,9 +70,11 @@ SET @sql = (SELECT IF(COUNT(*) > 0,
     AND CONSTRAINT_NAME = 'reservations_status_check_v2');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
+-- 注意：加入自动审核新状态（2026-12-16）后，这条约束必须是“全集”，
+-- 否则对已升级的库重新按顺序执行迁移时会把约束收窄、拒绝存量新状态数据（ERROR 3819）。
 ALTER TABLE reservations
   ADD CONSTRAINT reservations_status_check_v2
-  CHECK (status IN ('pending','approved','rejected','cancelled','expired','completed','no_show'));
+  CHECK (status IN ('pending','auto_pending','manual_pending','unassigned','timely_missed','approved','rejected','cancelled','expired','completed','no_show'));
 
 -- ---------- 4. 释放扫描用的索引 ----------
 SET @sql = (SELECT IF(COUNT(*) = 0,
