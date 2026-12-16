@@ -10,5 +10,8 @@ module.exports = {
   "manager": {
     "name": "曹闯老师",
     "qq": "28061535"
-  }
+  },
+  "autoReviewMinLeadMinutes": 15,
+  "batchBufferMinutes": 1,
+  "manualReviewCutoffMinutes": 30
 };
