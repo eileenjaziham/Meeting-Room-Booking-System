@@ -137,7 +137,7 @@ scripts/           结构校验、WXSS 编译、图标生成、规则同步等�
 openspec/          spec-driven 规格、设计、任务及外部验收待办
 design/            原型提取证据、PNG 资源、视觉差异说明
 design-system/     设计变量与组件规范
-docs/              架构、API、测试报告、验收和四人五周交接
+docs/              架构、API、测试报告、验收和开发工作流
 ```
 
 后端工程（`Meeting-Room-Booking-System-Backend`）按 `controller / service / serviceImpl / mapper / entity` 分层，入参用 DTO、出参用 VO，兼容小程序原有的 `/dev/login` 与 `/api`（`{action, payload}`）两个入口。
@@ -147,6 +147,32 @@ docs/              架构、API、测试报告、验收和四人五周交接
 `docs/` 下部分文档写于后端抽离之前，涉及 Node 服务、云函数、`.env` 配置的描述已失效，相关实现以后端仓库为准；业务规则、验收步骤和界面说明仍然有效。
 
 项目仓库：[Meeting-Room-Booking-System](https://github.com/eileenjaziham/Meeting-Room-Booking-System)。原型和原始需求保留，私有配置、依赖及工具缓存不入库。四人接手建议和五周安排见 [交接文档](docs/handover.md)。
+
+### OpenSpec + Grill Me 开发流程
+
+项目采用“需求澄清 → Proposal/Spec/Design/Tasks → 人工确认 → 实现 → 测试 → 对抗式验收 → 整改 → Validate/Archive”。完整说明见 [AI 辅助开发工作流](docs/ai-assisted-development.md)。
+
+开发新功能或修改业务规则前：
+
+1. 使用 Grill Me 一次一个问题，澄清角色、权限、状态、并发、时间边界、失败回滚和验收证据。
+2. 阅读 `openspec/changes/` 中可能重复或冲突的变更，避免重复设计。
+3. 创建或更新 Change；未确认事项不得擅自写成既定事实。
+4. 人工确认 Proposal、关键 Spec 和 Design 后，再按 Tasks 实施。
+5. 实施完成后用 Grill Me 对照 Spec、Design、Tasks、代码 Diff 和测试结果进行验收。
+6. 问题回写 Tasks；更新测试和文档，执行校验后再归档。
+
+常用命令：
+
+```powershell
+npx openspec status --change <change-name>
+npx openspec instructions apply --change <change-name>
+npx openspec validate <change-name> --strict
+npm run spec:validate
+npm test
+npm run check
+```
+
+真实微信、CloudBase、学校 SSO 和真机验收应保留为未验证项，不得用本地模拟或文档存在代替。当前项目已包含 `grill-me` 技能约束，Claude、Trae 和通用代理目录均指向相同的需求澄清与实现验收原则。
 
 ## 我的、个人信息与反馈
 

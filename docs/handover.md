@@ -10,7 +10,9 @@
 | 4 | 解决设备和异常交互问题 | 备份/访问角色/部署复核 | 整理真实调研证据 | 隐私、日志与恢复演练 |
 | 5 | 演示流程与截图 | 环境配置交接 | 结题说明、未知项 | 最终验收报告与归档 |
 
-协作时每功能分支对应一个 OpenSpec 变更。使用当前 OpenSpec 2.0.0 的 `new change → proposal/specs/design/tasks → validate`。现有四项变更保存了真实实现进度，外部联调任务未勾选，未把它们强行归档为全部完成。可运行 `npx openspec status --change reservation-lifecycle --json` 和 `npx openspec instructions apply --change reservation-lifecycle --json` 查看后续任务。
+协作时每功能分支对应一个 OpenSpec 变更。使用当前 OpenSpec 2.0.0 的 `new change → proposal/specs/design/tasks → validate`，并遵循 [AI 辅助开发工作流](ai-assisted-development.md)：需求澄清先用 Grill Me 逐项追问，人工确认后再 apply；实现验收再对照 Spec、Design、Tasks、Diff 和测试结果审查。
+
+现有 Change 保存真实实现进度，外部联调任务未勾选，未把它们强行归档为全部完成。发现规格或实现问题时应回写对应 Tasks，再经过整改、测试和 `npm run spec:validate` 后归档。可运行 `npx openspec status --change reservation-lifecycle --json` 和 `npx openspec instructions apply --change reservation-lifecycle --json` 查看后续任务。
 
 变更服务端之后必须 `npm run cloud:prepare`，同一提交包含共享源与云函数副本。提交前 `npm test`、`npm run check`、`npm run spec:validate`。正式云配置不入库，禁止提交 `.env`、证书、真实身份资料、数据库目录和微信私有配置。
 
