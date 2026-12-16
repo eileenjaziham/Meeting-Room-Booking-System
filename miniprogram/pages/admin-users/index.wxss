@@ -1,0 +1,5 @@
+.user-card{border-top:4rpx solid var(--ui-border)}
+.user-card.restricted{border-top-color:var(--ui-danger)}
+.user-name{flex:1;min-width:0;margin-bottom:0}
+.restriction{margin-top:14rpx;padding:14rpx 18rpx;border-radius:14rpx;background:var(--ui-danger-soft);color:var(--ui-danger);font-size:25rpx;line-height:1.6}
+.editor{margin-top:8rpx}

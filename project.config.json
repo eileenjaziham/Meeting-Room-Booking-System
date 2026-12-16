@@ -3,7 +3,7 @@
   "miniprogramRoot": "miniprogram/",
   "cloudfunctionRoot": "cloudfunctions/",
   "compileType": "miniprogram",
-  "appid": "wxf03467f1cb5957e7",
+  "appid": "wx423f374482365285",
   "projectname": "ccnu-room-reservation",
   "libVersion": "3.7.0",
   "setting": {
@@ -34,5 +34,6 @@
     "include": []
   },
   "simulatorPluginLibVersion": {},
-  "editorSetting": {}
+  "editorSetting": {},
+  "isGameTourist": false
 }

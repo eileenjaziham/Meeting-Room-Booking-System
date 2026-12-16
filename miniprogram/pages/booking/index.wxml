@@ -1,10 +1,10 @@
-<mode-banner />
 <view class="page">
   <view class="title">填写预约信息</view>
   <view class="card"><view class="subtitle">{{roomId}} 会议室</view><view>{{dateLabel}}　{{start}}—{{end}}</view><view class="muted">北京时间 · 预约范围含今天共7天</view></view>
-  <view wx:if="{{slotConflict}}" class="card"><view class="error">所选时间与已有预约重叠，请重新选择空闲时段。</view><schedule-bar occupied="{{occupied}}" detail="{{true}}" /><button bindtap="changeTime">重新选择时间</button></view>
+  <view wx:if="{{slotConflict}}" class="card"><view class="error">{{user && user.identityType !== 'teacher' && acceptSwap ? '所选时间与已确认预约重叠；已勾选同意换房，提交后将改派其他容量合适的空闲会议室。' : '所选时间与已确认预约重叠，请重新选择空闲时段。'}}</view><schedule-bar occupied="{{occupied}}" detail="{{true}}" /><button bindtap="changeTime">重新选择时间</button></view>
   <feedback-state wx:if="{{loading}}" kind="loading" title="正在读取预约资料" />
-  <view wx:elif="{{user}}" class="notice">{{user.identityType === 'teacher' ? '教师合法预约提交后直接成功。' : '学生提交后为待确认，并占用该时段；须由负责人审核。'}}</view>
+  <view wx:elif="{{user}}" class="notice">{{user.identityType === 'teacher' ? '教师合法预约提交后直接成功。' : '学生申请按所选用途类别分流：班会 / 团学会议 / 学术会议 / 作业拍摄进入待自动审核（每 15 分钟一批，不占用房间），其他用途转人工审核。'}}</view>
+  <view wx:if="{{user && user.identityType !== 'teacher'}}" class="card"><view class="subtitle">用途类别</view><view class="type-chips"><view wx:for="{{purposeTypes}}" wx:key="value" class="type-chip {{purposeType === item.value ? 'active' : ''}}" data-value="{{item.value}}" bindtap="pickType">{{item.label}}</view></view><view class="muted submit-note">{{purposeType === 'other' ? '选择「其他」将转人工审核，须至少提前 30 分钟提交，请写明具体用途。' : '选择后自动预填用途模板（可修改）。自动审核按类别优先级分配：班会 / 学术会议 > 团学会议 > 作业拍摄。'}}</view></view>
   <view class="error" wx:if="{{error && !ready}}">{{error}}<view class="link" bindtap="load">重新加载预约资料</view></view>
   <view class="card">
     <form-field name="responsibleTeacher" label="负责老师" required="{{true}}" value="{{responsibleTeacher}}" maxlength="50" placeholder="请输入本次借用的负责老师姓名" error="{{fieldErrors.responsibleTeacher}}" focus="{{focusField === 'responsibleTeacher'}}" disabled="{{busy || loading}}" bind:change="field" bind:blur="blur" />
@@ -13,9 +13,13 @@
     <form-field name="attendees" label="预计人数" required="{{true}}" value="{{attendees}}" type="number" stepper="{{true}}" max="{{capacity}}" maxlength="9" placeholder="人数" helper="{{capacity !== null ? '本会议室最多容纳 ' + capacity + ' 人' : ''}}" error="{{fieldErrors.attendees}}" focus="{{focusField === 'attendees'}}" disabled="{{busy || loading}}" bind:change="field" bind:blur="blur" />
     <form-field name="phone" label="联系电话" required="{{true}}" value="{{phone}}" type="number" maxlength="11" placeholder="请输入11位手机号" error="{{fieldErrors.phone}}" focus="{{focusField === 'phone'}}" disabled="{{busy || loading}}" bind:change="field" bind:blur="blur" />
     <form-field name="notes" label="备注（选填）" value="{{notes}}" multiline="{{true}}" maxlength="500" placeholder="补充使用说明" disabled="{{busy || loading}}" bind:change="field" />
+    <view wx:if="{{user && user.identityType !== 'teacher'}}" class="swap-row" bindtap="toggleSwap"><text class="swap-box">{{acceptSwap ? '☑' : '☐'}}</text><text class="swap-text">同意换房：原选房间不可用时，改派到其他容量合适的空闲会议室</text></view>
+    <view wx:if="{{user && user.identityType !== 'teacher' && purposeType !== 'other'}}" class="muted submit-note">申请预计将于约 {{nextBatchText}} 自动审核；提交不代表预约成功，冲突时可能分配其他会议室。不勾选同意换房时只分配原选房间。</view>
+    <view wx:if="{{user && user.identityType !== 'teacher' && purposeType === 'other'}}" class="muted submit-note">该用途将转人工审核（须至少提前 30 分钟提交），处理前不锁定房间；管理员可要求补充理由。</view>
+    <view wx:if="{{pendingCount}}" class="muted submit-note">该时段有 {{pendingCount}} 条待审核申请，将按借用理由优先级分配，必要时可能换房或未分配。</view>
     <view wx:if="{{!user && !loading}}" class="login-required" bindtap="login">登录后即可提交，点击返回登录页</view>
     <view class="error" wx:if="{{error && ready}}">{{error}}<view wx:if="{{slotConflict}}" class="link" bindtap="changeTime">重新选择时间</view></view>
-    <button class="primary submit-booking" loading="{{busy || loading}}" disabled="{{busy || loading}}" bindtap="submit">{{!user ? '登录后提交' : user.identityType === 'teacher' ? '提交预约' : '提交申请，等待审核'}}</button>
+    <button class="primary submit-booking" loading="{{busy || loading}}" disabled="{{busy || loading}}" bindtap="submit">{{!user ? '登录后提交' : user.identityType === 'teacher' ? '提交预约' : '提交申请（待自动审核）'}}</button>
     <view class="muted submit-note">网络异常后可保持内容重试，系统会防止重复提交。也可在“我的预约”查看最终结果。</view>
   </view>
 </view>
