@@ -23,7 +23,7 @@ JSON 便于五周课程演示保存资料和预约快照；用户/房间关系�
 
 1. MySQL 使用 `START TRANSACTION`（保持 REPEATABLE READ），PostgreSQL/PGlite 使用 `BEGIN ISOLATION LEVEL READ COMMITTED`。
 2. 按操作声明锁作用域：取消、审批、停用加 `room:<房间ID>`；首页加 `user:<本人ID>`；会议室增删、身份审核加 `global`。房间事务先对 `global` 行取共享锁（`FOR SHARE`），再对自己的行取排他锁（`FOR UPDATE`），于是不同房间互不阻塞，会议室增删这类全局操作仍与所有房间事务互斥。
-3. 预约创建在 MySQL 上不取应用层锁，改用 `INSERT ... SELECT ... WHERE NOT EXISTS`，把冲突判定交给数据库在提交点完成（`reservations` 与 `room_blocks` 各一个子查询，强制走 `reservations_room_day`、`room_blocks_room` 索引）。`affectedRows = 0` 即冲突。应用层仍先跑一遍冲突判断，但只用于给出具体时段提示，不作为最终依据。
+3. （2026-12-16 起：预约创建先 `lockRoom` 串行同房间写事务，并用只认 approved 的原子插入兜底；下文为早期设计记录）预约创建在 MySQL 上不取应用层锁，改用 `INSERT ... SELECT ... WHERE NOT EXISTS`，把冲突判定交给数据库在提交点完成（`reservations` 与 `room_blocks` 各一个子查询，强制走 `reservations_room_day`、`room_blocks_room` 索引）。`affectedRows = 0` 即冲突。应用层仍先跑一遍冲突判断，但只用于给出具体时段提示，不作为最终依据。
 4. 进程内的排队同样按锁键分桶（`createLockQueue`），不同房间各排各的队；只改数据库行锁而不改这里，请求仍会在进程内串成一队。
 5. 获取锁后读取最新业务状态，按服务端当前时间计算失效/完成，检查请求幂等摘要。持房间锁时只读该房间的预约与停用记录。
 6. 校验已核验身份、房间、字段、容量、北京时间及冲突；冲突判据 `new.start < old.end && new.end > old.start`。
@@ -52,3 +52,14 @@ JSON 便于五周课程演示保存资料和预约快照；用户/房间关系�
 ## 部署与恢复
 
 CloudBase 包只包含共享服务及 PostgreSQL 驱动，未依赖云函数本地磁盘。先初始化数据库，再部署云函数；修改共享代码后必须 `cloud:prepare`，结构检查会校验副本。运行环境与测试数据库、开发账号独立。数据库备份和恢复由云环境负责人按批准的保留制度配置；本项目没有替用户开通任何付费资源。
+
+## 自动审核批次与冲突分配（2026-12-16，openspec: auto-review-and-conflict-allocation）
+
+- 状态机：学生提交 →（规则识别理由）`auto_pending` 或 `manual_pending`；**待审核不占房**，仅 `approved` 视为占用（`ReservationMapper.insertIfNoConflict` 的 NOT EXISTS 条件为 `status='approved'`）。
+- 提前量双条件：开始 ≥ 提交+15 分钟 且 下一批(00/15/30/45)+1 分钟缓冲 ≤ 开始；不做即时通道。
+- 批次：`ReviewBatchJob` @Scheduled 每 15 分钟；`review_batches` 主键（批次号）防重复执行；落库逐条经 `ReviewBatchApplier` 在 `lockRoom` 内复核（申请仍 auto_pending、房间容量、无已确认/停用冲突）后条件更新；条件更新保证与撤回/人工审核/教师直订并发时最多一次状态转换。
+- 分配：`AllocationSolverRouter` 优先 OR-Tools CP-SAT（分层目标：高优先级成功数 → 低优先级成功数 → 保留原选(提交先后加权)/容量适配/房间序号），原生库不可用或异常时降级纯 Java 回溯；时限 2 秒，不误报成功。
+- 人工审核：`manual_pending` 支持 approve/reject/assign/supplement；开始前 30 分钟（`manual-review-cutoff-minutes`）自动转 `timely_missed`。学生 `reservation.supplement` 后重新识别再入批。
+- 并发与错误码：数据库死锁/锁竞争/唯一键竞争统一映射 409 CONFLICT（可重试），不再出现 500。
+- 实测（MySQL 8.0.44 + 本仓库 jar）：默认集成 41 项全过；20 位教师并发直订同一时段恰好 1 成功、19 个 409、0 个 500；教师直订与批次并发后 DB 无重叠 approved；并发重复触发同一批次仅执行一次。
+- 设备要求筛选本期不做（说明 §6.1 允许项）；换房候选只按容量、时段与停用判断。
